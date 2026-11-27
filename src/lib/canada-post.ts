@@ -284,7 +284,7 @@ export async function getShippingRates(
   return { rates: quotes, rateSource };
 }
 
-function buildPickupQuote(currency: string): ShippingRateQuote {
+export function buildPickupQuote(currency: string): ShippingRateQuote {
   return {
     id: "pickup",
     serviceCode: SHIPPING_METHODS.pickup.serviceCode,

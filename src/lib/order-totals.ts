@@ -6,7 +6,7 @@ import {
   type ShippingMethodId,
   SHIPPING_METHODS,
 } from "@/lib/canada-post";
-import { calculateCanadianTax, postalMatchesProvince, postalMismatchMessage } from "@/lib/canadian-tax";
+import { calculateCanadianTax, postalMatchesProvince, postalMismatchMessage, provinceFromPostalCode } from "@/lib/canadian-tax";
 import { calculateParcelFromCart } from "@/lib/shipping-parcel";
 import type { CalculatedLineItem } from "@/lib/pricing";
 import type { IProduct } from "@/models/Product";
@@ -100,12 +100,15 @@ export async function calculateOrderTotals(input: OrderTotalsInput): Promise<Ord
     shippingMethodLabel = quote?.label;
   }
 
+  // Pickup orders are taxed by the pickup location (origin), not a customer address.
+  const isPickupOrder = methodId === "pickup" && pickupEnabled;
+  const originPostal = getOriginPostalCode(settings.commerce?.originPostalCode);
   const { tax, taxLabel } = calculateOrderTax(
     subtotal,
     shippingCost,
     settings,
-    shipping?.province,
-    shipping?.postalCode
+    isPickupOrder ? provinceFromPostalCode(originPostal) || undefined : shipping?.province,
+    isPickupOrder ? originPostal : shipping?.postalCode
   );
 
   return {

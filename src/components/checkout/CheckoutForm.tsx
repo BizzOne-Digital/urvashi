@@ -46,11 +46,16 @@ interface RateSummary {
   postalCode?: string;
 }
 
-const checkoutSchema = z.object({
+const baseSchema = z.object({
   email: z.string().email(),
   firstName: z.string().min(1),
   lastName: z.string().min(1),
   phone: z.string().optional(),
+  country: z.string().optional(),
+  customerNotes: z.string().optional(),
+});
+
+const checkoutSchema = baseSchema.extend({
   address1: z.string().min(1, "Address is required"),
   city: z.string().min(1, "City is required"),
   province: z.string().min(1, "Province is required"),
@@ -58,15 +63,22 @@ const checkoutSchema = z.object({
     .string()
     .min(6, "Postal code is required")
     .refine((value) => isValidCanadianPostalCode(value), "Enter a valid Canadian postal code"),
-  country: z.string().optional(),
   shippingMethod: z.string().min(1, "Select a shipping method"),
-  customerNotes: z.string().optional(),
+});
+
+const pickupSchema = baseSchema.extend({
+  address1: z.string().optional(),
+  city: z.string().optional(),
+  province: z.string().optional(),
+  postalCode: z.string().optional(),
+  shippingMethod: z.string().optional(),
 });
 
 type CheckoutFormData = z.infer<typeof checkoutSchema>;
 
 interface CheckoutFormProps {
   pickupEnabled?: boolean;
+  pickupInstructions?: string;
   monerisEnabled?: boolean;
   monerisMode?: MonerisEnvironment;
 }
@@ -80,6 +92,7 @@ interface PendingMonerisPayment {
 
 export function CheckoutForm({
   pickupEnabled = false,
+  pickupInstructions,
   monerisEnabled = false,
   monerisMode = "qa",
 }: CheckoutFormProps) {
@@ -93,6 +106,8 @@ export function CheckoutForm({
   const [ratesLoading, setRatesLoading] = useState(false);
   const [ratesError, setRatesError] = useState<string | null>(null);
   const [rateSummary, setRateSummary] = useState<RateSummary | null>(null);
+  const [fulfillment, setFulfillment] = useState<"delivery" | "pickup">("delivery");
+  const isPickup = pickupEnabled && fulfillment === "pickup";
   const [pendingPayment, setPendingPayment] = useState<PendingMonerisPayment | null>(null);
 
   const {
@@ -102,7 +117,7 @@ export function CheckoutForm({
     watch,
     formState: { errors },
   } = useForm<CheckoutFormData>({
-    resolver: zodResolver(checkoutSchema),
+    resolver: zodResolver(isPickup ? pickupSchema : checkoutSchema) as never,
     defaultValues: { country: "Canada" },
   });
 
@@ -166,7 +181,39 @@ export function CheckoutForm({
     [setValue]
   );
 
+  const fetchPickup = useCallback(async () => {
+    setRatesLoading(true);
+    setRatesError(null);
+    try {
+      const res = await fetch("/api/shipping/rates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ shippingMethod: "pickup" }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Could not load pickup option");
+      setRateSummary(json);
+      setValue("shippingMethod", "pickup");
+    } catch (err) {
+      setRateSummary(null);
+      const message = err instanceof Error ? err.message : "Pickup unavailable";
+      setRatesError(message);
+      toast.error(message);
+    } finally {
+      setRatesLoading(false);
+    }
+  }, [setValue]);
+
+  const chooseFulfillment = (mode: "delivery" | "pickup") => {
+    setFulfillment(mode);
+    setRateSummary(null);
+    setRatesError(null);
+    setValue("shippingMethod", "");
+    if (mode === "pickup") fetchPickup();
+  };
+
   useEffect(() => {
+    if (isPickup) return;
     const normalized = postalCode.replace(/\s/g, "");
     if (normalized.length < 6) {
       setRateSummary(null);
@@ -179,10 +226,10 @@ export function CheckoutForm({
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [postalCode, province, fetchRates, shippingMethod]);
+  }, [postalCode, province, fetchRates, shippingMethod, isPickup]);
 
   const onSubmit = async (data: CheckoutFormData) => {
-    if (!postalMatchesProvince(data.postalCode, data.province)) {
+    if (!isPickup && !postalMatchesProvince(data.postalCode, data.province)) {
       toast.error(postalMismatchMessage(data.postalCode, data.province));
       return;
     }
@@ -198,14 +245,16 @@ export function CheckoutForm({
             lastName: data.lastName,
             phone: data.phone,
           },
-          shipping: {
-            address1: data.address1,
-            city: data.city,
-            province: data.province,
-            postalCode: data.postalCode,
-            country: data.country,
-            method: data.shippingMethod,
-          },
+          shipping: isPickup
+            ? { method: "pickup" }
+            : {
+                address1: data.address1,
+                city: data.city,
+                province: data.province,
+                postalCode: data.postalCode,
+                country: data.country,
+                method: data.shippingMethod,
+              },
           customerNotes: data.customerNotes,
           paymentMethod: monerisEnabled ? "moneris" : "manual_invoice",
         }),
@@ -313,6 +362,47 @@ export function CheckoutForm({
           </div>
         </div>
 
+        {pickupEnabled && (
+          <div className="space-y-3 pt-4">
+            <h2 className="font-display text-xl font-semibold">How would you like to receive your order?</h2>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {([
+                ["delivery", "Delivery", "Shipped to your address by Canada Post"],
+                ["pickup", "Local pickup", "Collect your order from us. No shipping charge"],
+              ] as const).map(([mode, title, desc]) => (
+                <label
+                  key={mode}
+                  className={`flex cursor-pointer items-start gap-3 rounded-sm border p-4 transition-colors ${
+                    fulfillment === mode ? "border-royal-blue bg-royal-blue/5" : "border-chrome-light/60 hover:border-chrome-light"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="fulfillment"
+                    className="mt-1"
+                    checked={fulfillment === mode}
+                    onChange={() => chooseFulfillment(mode)}
+                  />
+                  <span>
+                    <span className="block font-medium text-carbon">{title}</span>
+                    <span className="block text-sm text-chrome-mid">{desc}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {isPickup && (
+          <div className="rounded-sm border border-chrome-light/60 bg-chrome-light/5 p-4 text-sm">
+            <p className="font-medium text-carbon">Pickup details</p>
+            <p className="mt-1 whitespace-pre-line text-chrome-mid">
+              {pickupInstructions?.trim() || "We will contact you with the pickup address and time when your order is ready."}
+            </p>
+          </div>
+        )}
+
+        {!isPickup && (<>
         <h2 className="font-display text-xl font-semibold pt-4">Shipping address</h2>
         <div>
           <label htmlFor="address1" className="mb-1 block text-sm font-medium">Address line 1</label>
@@ -400,6 +490,8 @@ export function CheckoutForm({
           </div>
         </div>
 
+        </>)}
+        {!isPickup && (<>
         <h2 className="font-display text-xl font-semibold pt-4">Delivery method</h2>
         {rateSummary?.rateSource === "estimate" && (
           <p className="rounded-sm border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900">
@@ -463,6 +555,7 @@ export function CheckoutForm({
         {errors.shippingMethod && (
           <p className="text-xs text-deep-magenta">{errors.shippingMethod.message}</p>
         )}
+        </>)}
 
         <div>
           <label htmlFor="customerNotes" className="mb-1 block text-sm font-medium">Order notes</label>
@@ -480,7 +573,7 @@ export function CheckoutForm({
               ? "Pay & place order"
               : "Place order"}
         </Button>
-        {!rateSummary && postalCode.replace(/\s/g, "").length >= 6 && !ratesLoading && (
+        {!rateSummary && !isPickup && postalCode.replace(/\s/g, "").length >= 6 && !ratesLoading && (
           <p className="text-xs text-chrome-mid">
             {ratesError
               ? ratesError

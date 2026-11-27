@@ -28,6 +28,7 @@ export default async function CheckoutPage() {
         <Container>
           <CheckoutForm
             pickupEnabled={settings.commerce?.pickupEnabled}
+            pickupInstructions={settings.commerce?.pickupInstructions}
             monerisEnabled={monerisEnabled}
             monerisMode={getPublicMonerisMode()}
           />

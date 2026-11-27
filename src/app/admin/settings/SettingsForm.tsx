@@ -178,6 +178,9 @@ export function SettingsForm({ initialData }: { initialData: SettingsData }) {
               <input type="checkbox" checked={!!commerce.pickupEnabled} onChange={(e) => updateField("commerce", "pickupEnabled", e.target.checked)} />
               Pickup enabled
             </label>
+            <FormField label="Pickup address, hours and instructions (shown at checkout)" className="sm:col-span-2">
+              <textarea className={textareaClass} rows={3} value={(commerce.pickupInstructions as string) || ""} onChange={(e) => updateField("commerce", "pickupInstructions", e.target.value)} placeholder="e.g. 123 Main St, Ottawa. Mon-Fri 10am-5pm. We will email you when your order is ready." />
+            </FormField>
             <FormField label="Order confirmation message" className="sm:col-span-2">
               <textarea className={textareaClass} rows={3} value={(commerce.orderConfirmationCopy as string) || ""} onChange={(e) => updateField("commerce", "orderConfirmationCopy", e.target.value)} />
             </FormField>

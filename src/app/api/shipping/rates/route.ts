@@ -4,14 +4,14 @@ import Product from "@/models/Product";
 import { loadCalculatedCart } from "@/lib/cart";
 import { connectDB } from "@/lib/db";
 import { getSettings } from "@/lib/settings";
-import { getOriginPostalCode, getShippingRates, isCanadaPostApiEnabled } from "@/lib/canada-post";
+import { buildPickupQuote, getOriginPostalCode, getShippingRates, isCanadaPostApiEnabled } from "@/lib/canada-post";
 import { formatCanadianPostalCode } from "@/lib/canadian-postal";
 import { calculateParcelFromCart } from "@/lib/shipping-parcel";
 import { calculateOrderTax } from "@/lib/order-totals";
-import { postalMatchesProvince, postalMismatchMessage } from "@/lib/canadian-tax";
+import { postalMatchesProvince, postalMismatchMessage, provinceFromPostalCode } from "@/lib/canadian-tax";
 
 const schema = z.object({
-  postalCode: z.string().min(6).max(20),
+  postalCode: z.string().min(6).max(20).optional(),
   province: z.string().max(100).optional(),
   shippingMethod: z.string().optional(),
 });
@@ -40,6 +40,32 @@ export async function POST(request: NextRequest) {
     const products = await Product.find({ _id: { $in: productIds } });
     const productMap = new Map(products.map((p) => [p._id.toString(), p]));
 
+    if (parsed.data.shippingMethod === "pickup" && (settings.commerce?.pickupEnabled ?? false)) {
+      // Pickup: no address needed; tax is based on the pickup (origin) location.
+      const originPostal = getOriginPostalCode(settings.commerce?.originPostalCode);
+      const { tax, taxLabel } = calculateOrderTax(
+        cart.fixedSubtotal,
+        0,
+        settings,
+        provinceFromPostalCode(originPostal) || undefined,
+        originPostal
+      );
+      return NextResponse.json({
+        rates: [buildPickupQuote(cart.currency)],
+        selectedMethod: "pickup",
+        subtotal: cart.fixedSubtotal,
+        shippingCost: 0,
+        tax,
+        taxLabel,
+        total: Math.round((cart.fixedSubtotal + tax) * 100) / 100,
+        currency: cart.currency,
+        rateSource: "canada_post",
+      });
+    }
+
+    if (!parsed.data.postalCode) {
+      return NextResponse.json({ error: "Postal code is required" }, { status: 400 });
+    }
     const formattedPostal = formatCanadianPostalCode(parsed.data.postalCode);
     if (!formattedPostal) {
       return NextResponse.json(

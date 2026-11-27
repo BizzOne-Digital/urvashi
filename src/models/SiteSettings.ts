@@ -41,6 +41,7 @@ export interface ISiteSettings extends Document {
     originPostalCode?: string;
     shippingModes: string[];
     pickupEnabled: boolean;
+    pickupInstructions?: string;
     returnNotes?: string;
     defaultStockBehavior: string;
     orderConfirmationCopy?: string;
@@ -131,6 +132,7 @@ const SiteSettingsSchema = new Schema<ISiteSettings>(
       originPostalCode: String,
       shippingModes: [String],
       pickupEnabled: { type: Boolean, default: false },
+      pickupInstructions: String,
       returnNotes: String,
       defaultStockBehavior: { type: String, default: "track" },
       orderConfirmationCopy: String,
