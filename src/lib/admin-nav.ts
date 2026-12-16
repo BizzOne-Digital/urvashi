@@ -6,6 +6,7 @@ import {
   DollarSign,
   ClipboardList,
   Sparkles,
+  Settings,
   type LucideIcon,
 } from "lucide-react";
 
@@ -15,7 +16,7 @@ export interface AdminNavItem {
   icon: LucideIcon;
 }
 
-/** Admin portal: products, services, pricing, and orders only. */
+/** Admin portal: products, services, pricing, orders, and site settings. */
 export const adminNavItems: AdminNavItem[] = [
   { label: "Dashboard", href: "/admin", icon: LayoutDashboard },
   { label: "Home viral", href: "/admin/home", icon: Sparkles },
@@ -24,4 +25,5 @@ export const adminNavItems: AdminNavItem[] = [
   { label: "Pricing", href: "/admin/pricing", icon: DollarSign },
   { label: "Orders", href: "/admin/orders", icon: ShoppingCart },
   { label: "Custom orders", href: "/admin/custom-orders", icon: ClipboardList },
+  { label: "Settings", href: "/admin/settings", icon: Settings },
 ];
